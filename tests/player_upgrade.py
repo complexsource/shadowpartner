@@ -13,7 +13,7 @@ with tempfile.TemporaryDirectory(prefix="echo-upgrade-") as root:
     current=Path(root)/'new'
     with ZipFile(ROOT/PACK) as new:
         new.extractall(current)
-    for ref in ['a5b0a4b','356ce68','04a50ad','6fed7c7']:
+    for ref in ['a5b0a4b','356ce68','04a50ad','6fed7c7','2ed337c']:
         old_data=subprocess.check_output(['git','show',ref+':'+PACK],cwd=ROOT)
         prior=Path(root)/ref
         with ZipFile(BytesIO(old_data)) as old:

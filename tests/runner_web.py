@@ -41,7 +41,7 @@ with sync_playwright() as p:
         return page.evaluate("()=>({...window.echoPlayer.status})")
     def expect(expression,timeout=9000):
         page.wait_for_function("()=>{const s=window.echoPlayer.status;return "+expression+"}",timeout=timeout)
-    def ready():
+    def ready(legacy_guest=False):
         page.wait_for_selector("#loading[hidden]",state="attached",timeout=150000)
         # A slow first frame can consume the short menu reporting window.
         page.wait_for_timeout(1450)
@@ -50,17 +50,23 @@ with sync_playwright() as p:
                 type_field(800,494,"25");tap(836,686,19)
             else:
                 tap(1200,550,17);tap(836,686,0)
-        if state().get("page")==19:choose_offline()
+        if state().get("page")==19:choose_offline(legacy_guest)
     def type_field(x,y,value):
         tap(x,y)
         field=page.locator("#crew-value")
         field.fill(value)
         page.get_by_role("button",name="Continue").tap()
         page.wait_for_timeout(420)
-    def choose_offline():
-        tap(556,648,20)
+    def choose_offline(legacy_guest):
+        tap(556,648)
+        expect("s.page===17 || s.page===20")
+        if state()["page"]==17:
+            # Older saves can carry an eligible age band without an exact age.
+            type_field(800,494,"25");tap(836,686,20)
+        # Build 22 placed Play Offline at the bottom left of its form.
+        solo_button=(550,761) if legacy_guest else (1110,640)
         for _ in range(30):
-            page.wait_for_timeout(260);tap(1110,640)
+            page.wait_for_timeout(260);tap(*solo_button)
             if state()["page"]==0:return
         raise AssertionError("Offline campaign was inaccessible")
     def capture(name):
@@ -430,7 +436,7 @@ with sync_playwright() as p:
                         && (await caches.keys()).filter(k=>k.startsWith('echo-heist:')).length===1""",
                         arg=ver,timeout=95000)
                 page.goto(root,wait_until='domcontentloaded')
-                ready();installed(old)
+                ready(legacy_guest=True);installed(old)
                 if '-' not in old:  # 1.6.1 used the loader ID and mandatory training
                     tap(350,625,6);tap(840,830,2,550)
                 else:

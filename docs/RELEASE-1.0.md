@@ -12,6 +12,12 @@ The rooftop loader stays visible while the game prepares and for five foreground
 
 This build is a private release candidate. Public collection of registration details still requires publisher clearance. Synthetic identities are used for the automated OAuth exchange, with real signature, nonce, callback and database checks.
 
+The final packaged game passed the complete registration journey in Chromium and WebKit at phone sizes. Both engines registered a guest, earned a reward, linked Google, retained the guest ID and reward, completed a new Google profile and restored a returning player. The loader checks covered five visible seconds, background and foreground changes, animation and reduced motion. The MariaDB suite checked invalid input, simultaneous username reservations, denied consent, conflicting Google accounts, replayed return tickets, guest recovery, account deletion and save conflicts. All ten campaign replay checks passed.
+
+Five previous web players, including Build 22, upgraded to Build 23 in each browser. Each test resumed the saved level at its checkpoint with the original score and lives, restarted offline and collected another crystal. A player whose previous installation recorded only an age band can supply their age in years when creating a profile.
+
+Android 15 on an emulator ran the test-signed APK through age entry, guest choice, solo fallback, restart and campaign entry. The [iOS device build](https://github.com/complexsource/echoheist/actions/runs/48995841640) produced an unsigned ARM64 archive. Packaging verified the bundle ID, Build 23, the Google return URL scheme and both native executables. The hosting ZIP has SHA-256 `335afecaec8e9660b41952d36cbbdb66ab2f871d79d769032fb992f411feb316`. Physical-device play, real Google consent and store signing are separate release checks.
+
 ## Build 22 onboarding and private profiles
 
 The loading screen follows the courier across the rooftops. The browser uses a still pose when reduced motion is enabled. A new installation asks for a whole age in years. The device remembers the eligibility band. Under 13 blocks entry before the account service is contacted. Existing age decisions and campaign saves survive the update.
