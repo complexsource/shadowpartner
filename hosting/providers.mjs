@@ -30,7 +30,7 @@ export function providers(origin,gameOrigin=origin) {
     }
     await transaction(async q=>{
       await q('INSERT INTO google_signin_attempts(digest,device,expires) VALUES(?,?,?)',[hash(code),hash(verifier),now()+300]);
-      if(platform)await q('INSERT INTO google_return_flow(device,platform,expires) VALUES(?,?,?)',[hash(verifier),platform,now()+660]);
+      if(platform)await q('INSERT INTO google_return_flow(device,platform,expires) VALUES(?,?,?)',[hash(verifier),platform,now()+900]);
     });
     res.json({code,verifier,flowVersion:2});
   });

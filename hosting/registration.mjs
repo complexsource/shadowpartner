@@ -23,12 +23,15 @@ export function ageOn(birth,date=new Date()){
   const today=date.toISOString().slice(0,10);
   return date.getUTCFullYear()-day.getUTCFullYear()-Number(today.slice(5)<birth.slice(5));
 }
+function validName(name){
+  return name.length>=1 && name.length<=80 && /\p{L}/u.test(name) && !/[\p{C}<>]/u.test(name);
+}
 function validate(fields,identity){
   const name=fields.age!==undefined && identity?.fullName?identity.fullName:fields.fullName;
   const fullName=typeof name==='string'?name.normalize('NFC').trim():'';
   const username=typeof fields.username==='string'?fields.username.trim():'';
   const legacy=fields.age===undefined,age=legacy?ageOn(fields.dob):fields.age;
-  check(fullName.length>=1 && fullName.length<=80 && /\p{L}/u.test(fullName) && !/[\p{C}<>]/u.test(fullName),422);
+  check(validName(fullName),422);
   check(/^[a-zA-Z][a-zA-Z0-9_]{2,19}$/.test(username),422);
   check(Number.isInteger(age) && age>=13 && age<=120,422);
   const email=identity?.email || (typeof fields.email==='string'?fields.email.trim():'');
@@ -39,7 +42,7 @@ function validate(fields,identity){
 export async function captureClaims(q,id,payload){
   if(!registrationOpen())return;
   const data={email:payload.email_verified===true && typeof payload.email==='string'?payload.email.slice(0,254):'',
-    fullName:typeof payload.name==='string'?payload.name.slice(0,80):''};
+    fullName:typeof payload.name==='string' && validName(payload.name.trim())?payload.name.trim():''};
   await q('INSERT INTO google_profile_defaults(player_id,details) VALUES(?,?) ON DUPLICATE KEY UPDATE details=VALUES(details)',[id,seal(data)]);
 }
 export const encodeClaims=payload=>registrationOpen()?seal({name:payload.name,email:payload.email,email_verified:payload.email_verified}):null;
@@ -126,10 +129,7 @@ export function registration(limit,googleAvailable){
       const id=await googlePlayer(req,q);check(id||proof,401);
       const [linked]=id?await q('SELECT username FROM player_registration WHERE player_id=? FOR UPDATE',[id]):[];
       const [guest]=proof?await q('SELECT username FROM player_registration WHERE guest_digest=? AND player_id IS NULL FOR UPDATE',[proof]):[];
-      if(linked){
-        if(guest)await q('DELETE FROM player_registration WHERE guest_digest=? AND player_id IS NULL',[proof]);
-        return;
-      }
+      if(linked)return;
       const [claims]=id?await q('SELECT details FROM google_profile_defaults WHERE player_id=?',[id]):[];
       const identity=id?(claims?open(claims.details):{}):null;
       const {username,privateData}=validate(data,identity);

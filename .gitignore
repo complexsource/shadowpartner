@@ -17,3 +17,4 @@
 *.key
 *.pem
 client_secret*.json
+__pycache__/
