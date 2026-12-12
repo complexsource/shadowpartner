@@ -125,14 +125,14 @@ namespace EchoHeist
                     pending[1].Length==64 && pending[2].Length==64){googleStart=pending[1];googleVerifier=pending[2];returnCode=ReadAccess(AccountKey+"google-return")??"";}
             }
             revision=PlayerPrefs.GetInt(AccountKey+"revision");
-            dirty=Joined && PlayerPrefs.GetInt(AccountKey+"dirty")!=0;
+            dirty=(Joined || RegisteredGuest) && PlayerPrefs.GetInt(AccountKey+"dirty")!=0;
             try{JsonUtility.FromJsonOverwrite(PlayerPrefs.GetString(AccountKey+"mail","{}"),mail);}catch(ArgumentException){}
             if(mail.items==null)mail=new Mail();
             lastStyles=profile.Styles;nextSync=Time.unscaledTime+2;refresh=Joined;
             if(OnlineAllowed && Joined)InitDevice();else if(Joined)CheckAccess();
         }
         void DirtyClub(){
-            if(!Joined)return;
+            if(!Joined && !RegisteredGuest)return;
             dirty=true;changes++;nextSync=Time.unscaledTime+1;
             PlayerPrefs.SetInt(AccountKey+"dirty",1);
         }
@@ -197,10 +197,20 @@ namespace EchoHeist
                 var copy=new HeistProfile();
                 JsonUtility.FromJsonOverwrite(s,copy);
                 if(!copy.Valid){banner="Cloud copy needs review. Device progress kept.";return;}
+                string remote=JsonUtility.ToJson(copy);
+                bool matchesDevice=remote==JsonUtility.ToJson(profile);
+                if(matchesDevice || UploadReceipt(rev,remote)==PlayerPrefs.GetString(AccountKey+"upload-receipt")){
+                    Ack(rev,matchesDevice);nextSync=Time.unscaledTime;return;
+                }
                 cloudPreview=copy;shownRev=rev;
             });
         }
+        static string UploadReceipt(int expectedRevision,string snapshot){
+            using(var sha=System.Security.Cryptography.SHA256.Create())
+                return expectedRevision+"."+Hex(sha.ComputeHash(Encoding.UTF8.GetBytes(snapshot)));
+        }
         void Ack(int rev,bool clear){
+            PlayerPrefs.DeleteKey(AccountKey+"upload-receipt");
             revision=rev;me.revision=rev;
             PlayerPrefs.SetInt(AccountKey+"revision",rev);
             if(clear){dirty=false;PlayerPrefs.SetInt(AccountKey+"dirty",0);}
@@ -208,7 +218,10 @@ namespace EchoHeist
         }
         void Upload(){
             int change=changes;
-            Call("save","PUT",JsonUtility.ToJson(profile),(s,rev)=>{
+            string snapshot=JsonUtility.ToJson(profile);
+            PlayerPrefs.SetString(AccountKey+"upload-receipt",UploadReceipt((clash?shownRev:revision)+1,snapshot));
+            PlayerPrefs.Save();
+            Call("save","PUT",snapshot,(s,rev)=>{
                 Ack(rev>0?rev:revision+1,changes==change);if(banner==""||banner=="Progress backed up")banner="Progress backed up";
             },status=>{if(status==409){refresh=true;banner="Newer save found. Checking progress...";}
                 else if(status==400||status==413||status==428){clash=true;shownRev=me.revision;banner="Backup declined. Local progress retained.";}});
@@ -240,6 +253,7 @@ namespace EchoHeist
             PlayerPrefs.SetString(AccountKey+"player-id",result.id);
             token=result.token;WriteAccess(AccountKey+"session",token);
             if(!same){
+                PlayerPrefs.DeleteKey(AccountKey+"upload-receipt");
                 ClearSafety();cloudPreview=null;secret=confirm="";rows=Array.Empty<Row>();section=5;
                 revision=0;PlayerPrefs.SetInt(AccountKey+"revision",0);
                 // Never submit a previous account's queued recordings as a new guest.

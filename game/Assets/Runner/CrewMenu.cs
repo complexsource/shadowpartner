@@ -195,7 +195,7 @@ namespace EchoHeist
             Text(592,246,591,72,"DAILY DROP",50,White);
             Text(593,320,610,64,streak+" visits    /    Next drop +"+HeistProfile.VisitPrize(streak+1)+" CR",33,Grey,false,true);
             bool taken=profile.CheckDay>=day;
-            if(Button(1200,277,340,94,taken?"COLLECTED":"COLLECT",!taken,37) && !taken && !busy){
+            if(Button(1200,277,340,94,taken?"COLLECTED":"COLLECT",!taken,37) && !taken && (!Ready || !CanEnterEvents || !busy)){
                 if(Ready && CanEnterEvents)Call("checkin","POST","{}",(s,r)=>{
                     me=JsonUtility.FromJson<Account>(s);ClaimDrop(me.day,me.streak);
                 });else ClaimDrop(day,0);

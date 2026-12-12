@@ -37,11 +37,23 @@ with ZipFile(Path(sys.argv[1]) if len(sys.argv)>1 else root/'hosting/release/pla
             assert '%' not in page.locator('#loading').inner_text()
             bounds=page.locator('#loading-runner').bounding_box()
             assert bounds['height']>=80 and bounds['y']>=0
-            page.evaluate("window.finishLoad()")
+            if reduced:
+                # Hold a ready build behind the loader while the app is backgrounded.
+                page.evaluate('''() => {
+                    window.testHidden=true;
+                    Object.defineProperty(document,'hidden',{configurable:true,get:()=>window.testHidden});
+                    document.dispatchEvent(new Event('visibilitychange'));
+                }''')
+                page.evaluate("window.finishLoad()")
+                page.wait_for_timeout(1200)
+                assert page.locator('#loading').is_visible()
+                page.evaluate("window.testHidden=false;document.dispatchEvent(new Event('visibilitychange'))")
+            else:
+                page.evaluate("window.finishLoad()")
             page.wait_for_function("performance.now()>=3000")
             assert page.locator('#loading').is_visible()
             page.wait_for_selector('#loading[hidden]',state='attached',timeout=10000)
-            assert page.evaluate('performance.now()')>=5000
+            assert page.evaluate('performance.now()')>=(6200 if reduced else 5000)
             ctx.close()
         browser.close()
         print('PASS',engine,'animated courier, mobile layout, loading stage and reduced motion',flush=True)

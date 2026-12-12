@@ -758,7 +758,8 @@ with sync_playwright() as p:
         # A fresh guest can still have its first (empty) save upload in flight.
         # Wait for the actual credited revision, rather than the first PUT.
         tap(224,848,15);page.wait_for_timeout(700)
-        tap(1320,320,15);tap(1450,96,0)
+        page.screenshot(path=out/'registered-guest-events.png',scale='css')
+        tap(1320,320,15);page.screenshot(path=out/'registered-guest-collected.png',scale='css');tap(1450,96,0)
         for _ in range(28):
             before=saved(guest)
             if before.get('Credits',0)>0:break
