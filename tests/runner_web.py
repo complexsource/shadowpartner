@@ -729,8 +729,11 @@ with sync_playwright() as p:
             tap(224,848,15);tap(1320,320,15);tap(1450,96,0)
         def signin(welcome):
             x,y=(1080,652) if welcome else (1230,854)
-            with page.expect_response(lambda r:r.url.endswith('/api/google/finish'),timeout=110000) as exchanged:
-                tap(x,y)
+            with page.expect_response(lambda r:r.url.endswith('/api/registration/lookup'),timeout=120000) as lookup:
+                with page.expect_response(lambda r:r.url.endswith('/api/google/finish'),timeout=110000) as exchanged:
+                    tap(x,y)
+            assert lookup.value.ok
+            page.wait_for_selector('#loading[hidden]',state='attached',timeout=90000)
             response=exchanged.value
             assert response.ok,response.status
             assert '#echo-auth=' not in page.url
