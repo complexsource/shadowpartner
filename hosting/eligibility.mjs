@@ -105,6 +105,10 @@ export function accessRoutes(backend,policy,limit){
   const form=urlencoded({extended:false,limit:1024,parameterLimit:5});
   const unavailable=res=>screen(res,'Play as a guest','<p>Online access is unavailable. Your campaign and rewards stay on this device. Return to the game to keep playing.</p>');
   r.get('/api/access/status',limit(30),async(req,res)=>{
+    // An expired private session must prompt device recovery. An inactive
+    // eligibility policy is a different state and can still have a valid session.
+    const token=req.get('authorization')?.match(/^Bearer ([A-F0-9]{64})$/)?.[1];
+    if(token)check((await query('SELECT 1 FROM sessions WHERE hash=? AND expires>?',[hash(token),now()])).length,401);
     if(await guestSaveSession(req))return res.json({accountAccess:registrationOpen(),active:registrationOpen(),minimumAge:13,socialAccess:false,eventAccess:false,competitionReview:false});
     if(await googleSaveSession(req)){
       const active=googleSavesOpen();

@@ -79,7 +79,12 @@ export function registration(limit,googleAvailable){
   r.use('/api/registration',limit(24));
   r.delete('/api/registration/guest',async(req,res)=>{
     const proof=guestProof(req.body||{});check(proof);
-    await query('DELETE FROM player_registration WHERE guest_digest=? AND player_id IS NULL',[proof]);res.sendStatus(204);
+    await transaction(async q=>{
+      const [row]=await q('SELECT player_id FROM player_registration WHERE guest_digest=? FOR UPDATE',[proof]);
+      if(row?.player_id)await q('DELETE FROM players WHERE id=?',[row.player_id]);
+      else if(row)await q('DELETE FROM player_registration WHERE guest_digest=? AND player_id IS NULL',[proof]);
+    });
+    res.sendStatus(204);
   });
   r.use('/api/registration',(_req,res,next)=>registrationOpen()?next():res.status(503).json({error:'registration_paused'}));
   r.post('/api/registration/guest',async(req,res)=>{

@@ -4,13 +4,14 @@ from urllib.parse import urlsplit
 from zipfile import ZipFile
 import sys
 from playwright.sync_api import sync_playwright
+from webkit_browser import launch as launch_webkit
 
 root=Path(__file__).resolve().parents[1]
 out=root/'Builds/OnboardingPreview'
 out.mkdir(parents=True,exist_ok=True)
 with ZipFile(Path(sys.argv[1]) if len(sys.argv)>1 else root/'hosting/release/player.zip') as pack,sync_playwright() as pw:
     for engine in ('chrome','webkit'):
-        browser=pw.chromium.launch(channel='chrome') if engine=='chrome' else pw.webkit.launch()
+        browser=pw.chromium.launch(channel='chrome') if engine=='chrome' else launch_webkit(pw)
         for reduced in (False,True):
             ctx=browser.new_context(viewport={'width':844,'height':390},has_touch=True,
                 is_mobile=True,reduced_motion='reduce' if reduced else 'no-preference')

@@ -3,13 +3,14 @@ import datetime
 import sys
 from pathlib import Path
 from playwright.sync_api import sync_playwright
+from webkit_browser import launch as launch_webkit
 
 url=sys.argv[1]
 engine=sys.argv[2] if len(sys.argv)>2 else "webkit"
 out=Path("Builds")/("EchoQA-"+engine)
 out.mkdir(parents=True,exist_ok=True)
 with sync_playwright() as p:
-    browser=p.webkit.launch() if engine=="webkit" else p.chromium.launch(
+    browser=launch_webkit(p) if engine=="webkit" else p.chromium.launch(
         channel="chrome",args=["--enable-unsafe-swiftshader","--ignore-gpu-blocklist"])
     phone=p.devices["iPhone 13" if engine=="webkit" else "Pixel 5"]
     context=browser.new_context(**{**phone,"viewport":{"width":844,"height":390},"device_scale_factor":2})
@@ -751,12 +752,20 @@ with sync_playwright() as p:
         guest=registered.value.json()
         assert guest['created']
         page.reload(wait_until='domcontentloaded');home()
-        with page.expect_response(lambda r:r.url.endswith('/api/save') and r.request.method=='PUT',timeout=25000):
-            drop()
         def saved(session):
-            return page.request.get(url+'api/save',headers={'Authorization':'Bearer '+session['token']}).json()
-        before=saved(guest)
-        assert before['Credits']>0
+            response=page.request.get(url+'api/save',headers={'Authorization':'Bearer '+session['token']})
+            return response.json() if response.ok else {}
+        # A fresh guest can still have its first (empty) save upload in flight.
+        # Wait for the actual credited revision, rather than the first PUT.
+        tap(224,848,15);page.wait_for_timeout(700)
+        tap(1320,320,15);tap(1450,96,0)
+        for _ in range(28):
+            before=saved(guest)
+            if before.get('Credits',0)>0:break
+            page.wait_for_timeout(500)
+        else:
+            capture('guest-reward-missing')
+            raise AssertionError(('guest reward missing',before.get('CheckDay'),account_calls[-14:]))
         first=signin(False);home()
         assert first['id']==guest['id'] and not first['created']
         assert saved(first)['Credits']==before['Credits']

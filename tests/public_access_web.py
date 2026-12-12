@@ -7,6 +7,7 @@ import mimetypes
 import sys
 import zipfile
 from playwright.sync_api import sync_playwright
+from webkit_browser import launch as launch_webkit
 
 ROOT = Path(__file__).resolve().parents[1]
 ORIGIN = "https://crew.example.invalid"
@@ -86,7 +87,7 @@ def test(engine, browser, pack):
         page.wait_for_timeout(630)
     page.wait_for_function("window.echoPlayer.status.page===17")
     tap(800,494);page.locator('#crew-value').fill('28');page.get_by_role('button',name='Continue').tap();page.wait_for_timeout(500)
-    tap(836,686);tap(556,648);tap(550,761)
+    tap(836,686);tap(556,648);tap(1110,637)
     assert calls==['/api/registration/status']
     calls.clear()
     page.wait_for_function("window.echoPlayer.status.page===0")
@@ -95,6 +96,7 @@ def test(engine, browser, pack):
     page.evaluate("localStorage.setItem('echo.crew.1.'+location.origin+'.session','C'.repeat(64))")
     page.reload(wait_until='domcontentloaded')
     page.wait_for_function("window.echoPlayer?.status?.page===0",timeout=60000)
+    page.wait_for_selector("#loading[hidden]",state="attached",timeout=60000)
     page.wait_for_timeout(1600)
     assert calls==["/api/access/status"],calls
     calls.clear()
@@ -152,7 +154,7 @@ def test(engine, browser, pack):
 if __name__=="__main__":
     with sync_playwright() as p, zipfile.ZipFile(ROOT/"hosting/release/player.zip") as pack:
         for name in sys.argv[1:] or ["chrome","webkit"]:
-            browser=p.webkit.launch() if name=="webkit" else p.chromium.launch(
+            browser=launch_webkit(p) if name=="webkit" else p.chromium.launch(
                 channel="chrome",args=["--enable-unsafe-swiftshader","--ignore-gpu-blocklist"])
             try:test(name,browser,pack)
             finally:browser.close()
