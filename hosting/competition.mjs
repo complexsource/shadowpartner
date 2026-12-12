@@ -33,9 +33,9 @@ export async function board(rules,params,id,audience=internal) {
     terms.push('(s.id=? OR EXISTS(SELECT 1 FROM friends WHERE confirmed=1 AND ((a=? AND b=s.id) OR (b=? AND a=s.id))))');
     args.push(id,id,id);
   }
-  return query(`SELECT s.id,p.name,p.avatar,SUM(s.points) points,SUM(s.ms) ms
-    FROM scores s JOIN players p ON p.id=s.id WHERE ${terms.join(' AND ')}
-    GROUP BY s.id,p.name,p.avatar ${weekly?'HAVING COUNT(*)=3':''}
+  return query(`SELECT s.id,COALESCE(r.username,p.name) name,p.avatar,SUM(s.points) points,SUM(s.ms) ms
+    FROM scores s JOIN players p ON p.id=s.id LEFT JOIN player_registration r ON r.player_id=p.id WHERE ${terms.join(' AND ')}
+    GROUP BY s.id,r.username,p.name,p.avatar ${weekly?'HAVING COUNT(*)=3':''}
     ORDER BY ${fast?'ms,points DESC':'points DESC,ms'},s.id LIMIT 20`,args);
 }
 
@@ -67,11 +67,11 @@ export function competition(rules) {
   api.get('/friends',async(req,res)=>{
     const id=req.player;
     const {sql,args}=req.audience||internal;
-    const rows=await query(`SELECT p.id,p.name,p.avatar,IF(f.confirmed=1,'friend',IF(f.a=?,'sent','invite')) status
-      FROM friends f JOIN players p ON p.id=IF(f.a=?,f.b,f.a)
+    const rows=await query(`SELECT p.id,COALESCE(r.username,p.name) name,p.avatar,IF(f.confirmed=1,'friend',IF(f.a=?,'sent','invite')) status
+      FROM friends f JOIN players p ON p.id=IF(f.a=?,f.b,f.a) LEFT JOIN player_registration r ON r.player_id=p.id
       WHERE (f.a=? OR f.b=?) AND ${sql} AND
         (SELECT COUNT(*) FROM player_sharing WHERE id IN (f.a,f.b) AND social=1 AND notice=?)=2
-        ORDER BY f.confirmed,f.b=? DESC,p.name`,[id,id,id,id,...args,notice,id]);
+        ORDER BY f.confirmed,f.b=? DESC,name`,[id,id,id,id,...args,notice,id]);
     res.json({rows});
   });
   api.post('/challenge',async(req,res)=>{
@@ -82,7 +82,7 @@ export function competition(rules) {
       await canInteract(q,id,other);
       await shared(q,id,other,req.audience);
       check((await q('SELECT a FROM friends WHERE confirmed=1 AND '+friends+' FOR UPDATE',pair(id,other))).length,403);
-      const [s]=await q(`SELECT points,ms,tape FROM scores s JOIN players p ON p.id=s.id WHERE s.id=? AND level=? AND mode=?
+      const [s]=await q(`SELECT points,ms,tape FROM scores s JOIN players p ON p.id=s.id LEFT JOIN player_registration r ON r.player_id=p.id WHERE s.id=? AND level=? AND mode=?
         AND kind='campaign' AND version=? AND fast=0 AND p.hidden=0`,[id,level,mode,version]);
       check(s,404);
       await q(`INSERT INTO challenges(sender,recipient,level,mode,points,ms,tape,expires,version) VALUES(?,?,?,?,?,?,?,?,?)
@@ -93,7 +93,7 @@ export function competition(rules) {
   });
   api.get('/challenges',async(req,res)=>{
     const {sql,args}=req.audience||internal;
-    const rows=await query(`SELECT sender id,p.name,p.avatar,level,mode,points,ms FROM challenges JOIN players p ON p.id=sender
+    const rows=await query(`SELECT sender id,COALESCE(r.username,p.name) name,p.avatar,level,mode,points,ms FROM challenges JOIN players p ON p.id=sender LEFT JOIN player_registration r ON r.player_id=p.id
       WHERE recipient=? AND expires>? AND version=? AND p.hidden=0 AND ${sql} AND
       (SELECT COUNT(*) FROM player_sharing WHERE id IN (sender,recipient) AND social=1 AND notice=?)=2
       ORDER BY expires DESC LIMIT 50`,[req.player,now(),version,...args,notice]);
@@ -148,7 +148,7 @@ export function competition(rules) {
     const [run]=req.query.invite==='true'?
       await query(`SELECT tape FROM challenges JOIN players p ON p.id=sender WHERE sender=? AND recipient=? AND level=?
         AND mode=? AND expires>? AND version=? AND p.hidden=0`,[id,req.player,level,mode,now(),version]):
-      await query(`SELECT tape FROM scores s JOIN players p ON p.id=s.id WHERE s.id=? AND level=? AND mode=? AND kind='campaign'
+      await query(`SELECT tape FROM scores s JOIN players p ON p.id=s.id LEFT JOIN player_registration r ON r.player_id=p.id WHERE s.id=? AND level=? AND mode=? AND kind='campaign'
         AND fast=? AND version=? AND p.hidden=0`,[id,level,mode,Number(req.query.sort==='time'),version]);
     check(run,404);
     res.json(run);

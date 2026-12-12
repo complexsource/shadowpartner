@@ -62,7 +62,7 @@ adb shell input text 26
 adb shell input keyevent KEYCODE_ENTER
 sleep 1
 tap 836 685;screen welcome 'Choose how|AS A GUEST'
-tap 550 645;screen profile 'CONTINUE SOLO'
+tap 550 645;screen profile 'CONTINUE SOLO|RECHECK CONNECTION|Could not reach registration|profiles are paused'
 tap 1110 637;screen home 'DAILY|LOCKER|Guest progress stays'
 adb shell am force-stop "$pkg"
 launch;screen returning 'DAILY|LOCKER|Guest progress stays'

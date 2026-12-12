@@ -2,6 +2,16 @@
 
 1.0.0 is the public release line following internal 1.6.0 builds. Preserve the application ID, storage keys and competitive rules independently of the marketing label. Advance platform build counters beyond Android 12 and iOS 11. Do not use a lexicographic version comparison to decide whether a save can load.
 
+## Build 23 player registration
+
+Eligible players enter their age once, then choose a guest profile or Google. A guest enters a full name and a unique game username. The service gives the player an ID and stores the age and full name encrypted. The guest device keeps a private credential for recovering an expired session. Returning registered players can play solo during an outage and sync later.
+
+Google opens the account chooser in the browser. A one-time return ticket and a private device verifier complete sign-in. The Unity player opens Home for an existing profile and asks new players for a username and any missing name. Linking a registered guest keeps the existing ID, save, rewards and statistics. If Google already belongs to another player, the guest can choose a different Google account or return to the game with their progress. Private save access alone grants no social or competition permissions.
+
+The rooftop loader stays visible while the game prepares and for five foreground seconds. Reduced motion uses a still courier. Full names, emails and birth dates are absent from public rankings. The full game username identifies a registered player on eligible shared screens.
+
+This build is a private release candidate. Public collection of registration details still requires publisher clearance. Synthetic identities are used for the automated OAuth exchange, with real signature, nonce, callback and database checks.
+
 ## Build 22 onboarding and private profiles
 
 The loading screen follows the courier across the rooftops. The browser uses a still pose when reduced motion is enabled. A new installation asks for a whole age in years. The device remembers the eligibility band. Under 13 blocks entry before the account service is contacted. Existing age decisions and campaign saves survive the update.

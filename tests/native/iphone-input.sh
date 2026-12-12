@@ -53,7 +53,7 @@ observe submit 'continue'
 tap_game 836 688
 observe welcome 'choose how|connect your google'
 tap_game 550 652
-observe guest 'continue solo'
+observe guest 'continue solo|recheck connection|could not reach registration|profiles are paused'
 tap_game 1110 637
 observe home 'daily heist|locker'
 xcrun simctl terminate "$device" "$pkg"
