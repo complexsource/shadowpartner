@@ -65,51 +65,83 @@ namespace EchoHeist
             Mid(467,501,1080,70,"Play solo and keep your saves backed up with Google.",32,Grey);
             if(Button(710,661,593,91,"MY RECORDS",true,34)){aim=profile.Mode;Show(Page.Records);}
         }
-        void BeginGoogle(){
-            googlePaused=false;Show(Page.Google);
-            if(origin==""){googleMessage="This edition is offline. Guest progress stays on this device.";return;}
-            if(googleVerifier!="")return;
-            googleMessage="Connecting to the sign-in serviceâ€¦";
-            Call("registration/status","GET",null,(s,r)=>{
-                if(page!=Page.Google)return;
-                if(JsonUtility.FromJson<Registration>(s).google){StartGoogleTicket();return;}
-                googlePaused=true;googleMessage="Google sign-in is paused for this release. Your guest progress stays here.";
-            },status=>googleMessage="Could not reach the sign-in service. You can play offline.");
+        string returnCode="",retryGoogleCode="";
+        bool requestGoogle;
+        void ClearGoogleAttempt(){
+            requestGoogle=false;retryGoogleCode=returnCode=googleVerifier=googleStart="";WriteAccess(AccountKey+"pending-google","");
+            WriteAccess(AccountKey+"google-return","");
         }
-        void StartGoogleTicket(){
-            Call("google/start","POST","{\"eligible\":true}",(s,r)=>{
+        void BeginGoogle(){
+            if(enteredAge<13){EnterFlow(true);return;}
+            ClearGoogleAttempt();googlePaused=false;Show(Page.Google);
+            googleMessage="Opening Google account selection…";requestGoogle=origin!="";
+            if(!requestGoogle){googlePaused=true;googleMessage="Google sign-in needs a connection to the game service.";}
+        }
+        void GoogleTick(){
+            if(page!=Page.Google || busy)return;
+            if(returnCode!="" && googleVerifier!=""){
+                string result=returnCode;returnCode="";
+                if(result=="cancelled" || result=="failed"){
+                    ClearGoogleAttempt();googleMessage=result=="cancelled"?"Sign-in cancelled. Your progress is safe.":"Google could not confirm sign-in. Please choose your account again.";return;
+                }
+                FinishGoogle(result);return;
+            }
+            if(!requestGoogle)return;
+            requestGoogle=false;
+            string platform=Application.platform==RuntimePlatform.WebGLPlayer?"web":"native";
+            Call("google/start","POST","{\"eligible\":true,\"platform\":\""+platform+"\",\"age\":"+enteredAge+"}",(s,r)=>{
+                if(page!=Page.Google)return;
                 var reply=JsonUtility.FromJson<Reply>(s);
-                googleVerifier=reply.verifier;googleStart=reply.code;googleMessage="";
+                if(reply.flowVersion<2 || string.IsNullOrEmpty(reply.verifier) || string.IsNullOrEmpty(reply.code)){googlePaused=true;googleMessage="This server has not enabled the new sign-in flow yet.";return;}
+                googleVerifier=reply.verifier;googleStart=reply.code;
                 WriteAccess(AccountKey+"pending-google",DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds()+"."+googleStart+"."+googleVerifier);
-            },status=>{googlePaused=status==403||status==503;googleMessage=googlePaused?"Google sign-in is paused for this release. Your guest progress stays here.":"Could not connect. Check your connection and try again.";});
+                googleMessage="Choose your Google account in the browser.";
+                OpenGamePage(origin+"/signin/Google?start="+googleStart);
+            },status=>{
+                googlePaused=status==403 || status==503;
+                googleMessage=googlePaused?"Google sign-in is paused for this release.":status==429?"Too many attempts. Please wait a minute.":"Could not reach Google sign-in. Check your connection.";
+            });
+        }
+        void ReceiveGoogleLink(string url){
+            if(googleVerifier=="" || !Uri.TryCreate(url,UriKind.Absolute,out var uri))return;
+            bool browser=Application.platform==RuntimePlatform.WebGLPlayer && Uri.TryCreate(config.publicGame,UriKind.Absolute,out var site) && uri.GetLeftPart(UriPartial.Authority)==site.GetLeftPart(UriPartial.Authority);
+            if(!browser && !(uri.Scheme=="echoheist" && uri.Host=="signin" && uri.AbsolutePath=="/complete"))return;
+            const string prefix="#echo-auth=";
+            if(!uri.Fragment.StartsWith(prefix,StringComparison.Ordinal))return;
+            var value=uri.Fragment.Substring(prefix.Length);
+            if(value!="cancelled" && value!="failed" && !System.Text.RegularExpressions.Regex.IsMatch(value,"^[A-F0-9]{16}$"))return;
+            returnCode=value;WriteAccess(AccountKey+"google-return",value);Show(Page.Google);
         }
         void FinishGoogle(string code){
             if(string.IsNullOrWhiteSpace(code)||googleVerifier=="")return;
-            Call("google/finish","POST",JsonUtility.ToJson(new Form{code=code.Trim().ToUpperInvariant(),verifier=googleVerifier}),(s,r)=>{
+            Call("google/finish","POST",JsonUtility.ToJson(new Form{code=code,verifier=googleVerifier,guestKey=GuestKey,guestId=RegisteredGuest?PlayerPrefs.GetString(AccountKey+"player-id"):""}),(s,r)=>{
                 var reply=JsonUtility.FromJson<Reply>(s);
-                if(string.IsNullOrEmpty(reply.token))return;
-                googleVerifier=googleStart=googleMessage="";
-                WriteAccess(AccountKey+"pending-google","");
+                if(string.IsNullOrEmpty(reply.token)){googleMessage="Could not open your player session.";return;}
+                ClearGoogleAttempt();googleMessage="";
+                PlayerPrefs.DeleteKey(AccountKey+"registered-guest");
                 privateGoogle=true;PlayerPrefs.SetInt(AccountKey+"google-private",1);
                 admission=new Admission{active=true,accountAccess=true};
-                if(page==Page.Google){Show(Page.Club);section=5;}
                 RememberChoice();PlayerPrefs.SetInt(AccountKey+"finish-profile",1);
-                Grant(s,reply.created,false);OpenRegistration();banner="Signed in with Google.";
+                Grant(s,reply.created,false);OpenRegistration();
                 PlayerPrefs.DeleteKey(GuestProgress);PlayerPrefs.Save();
-            },status=>googleMessage=status==429?"Please wait a minute before trying again.":"Check the code or start a new sign-in. Your device save is safe.");
+            },status=>{
+                if(status!=0 && status!=429 && status<500)ClearGoogleAttempt();else retryGoogleCode=code;
+                googleMessage=status==409?"This Google account already has a player. Choose another account to link this guest.":status==422?"Choose a Google account with a verified email address.":status==400?"This sign-in expired. Choose your account again.":status==429?"Please wait a minute before retrying.":"Could not finish sign-in. Your progress is safe.";
+            });
         }
         void GoogleScreen(){
-            if(Header("GOOGLE SIGN-IN","Back up this device or restore a previous Echo Heist save.",Page.Home))return;
+            if(Header("GOOGLE SIGN-IN","Connect your Google account to your player profile.",Page.Home)){ClearGoogleAttempt();return;}
             Panel(221,256,1230,541,Slate,26);
-            bool pending=!string.IsNullOrEmpty(googleVerifier);
-            Mid(268,319,1136,84,pending?"CONTINUE WITH GOOGLE":"YOUR GAME PROFILE",51,White);
-            Mid(263,425,1146,75,googleMessage!=""?googleMessage:pending?"Sign in in your browser, then enter the code here.":"Your campaign stays available offline.",32,Grey);
-            if(!busy && pending){
-                if(GoogleButton(339,558,480,92))OpenGamePage(origin+"/signin/Google?start="+googleStart);
-                if(Button(849,558,480,92,"ENTER CODE",false,35))Ask("google","Code from Google sign-in");
-                if(Button(569,686,535,70,"START AGAIN",false,29)){googleVerifier=googleStart="";BeginGoogle();}
-            }else if(googlePaused || origin==""){if(Button(571,558,530,92,"PLAY AS A GUEST",true,34))OpenRegistration();}
-            else if(!busy && Button(571,558,530,92,"TRY AGAIN",true,34))BeginGoogle();
+            Mid(268,319,1136,84,"YOUR GAME PROFILE",51,White);
+            Mid(255,415,1162,106,googleMessage,32,Grey);
+            if(!busy && !requestGoogle){
+                string saved=retryGoogleCode;
+                if(!string.IsNullOrEmpty(saved) && googleVerifier!=""){
+                    if(Button(571,558,530,92,"FINISH SIGN-IN",true,32))returnCode=saved;
+                }else if(googlePaused){
+                    if(Button(571,558,530,92,RegisteredGuest?"BACK TO GAME":"GUEST PROFILE",true,32)){if(RegisteredGuest)Show(Page.Home);else EnterFlow(false);}
+                }else if(GoogleButton(571,558,530,92))BeginGoogle();
+            }
         }
         void PrivacyPanel(){
             Panel(438,222,1142,666,Slate,26);
@@ -321,10 +353,11 @@ namespace EchoHeist
                 return;
             }
             if(privateGoogle){
-                Mid(458,427,1105,75,"GOOGLE ACCOUNT",46,White);
+                Mid(458,427,1105,75,RegisteredGuest?"GUEST PROFILE":"GOOGLE ACCOUNT",46,White);
                 Mid(460,509,1100,66,dirty?"Changes on this device are waiting to sync.":"Your progress is backed up.",32,Grey);
                 if(Button(479,660,338,89,"SYNC NOW",true,32)&&!busy){if(dirty)Upload();else Sync();}
-                if(Button(834,660,338,89,"SIGN OUT",false,30)&&!busy)Call("google/session","DELETE",null,(s,r)=>{Leave();Show(Page.Home);});
+                if(RegisteredGuest){if(GoogleButton(834,660,338,89) && !busy)EnterFlow(true);}
+                else if(Button(834,660,338,89,"SIGN OUT",false,30)&&!busy)Call("google/session","DELETE",null,(s,r)=>{Leave();Show(Page.Home);});
                 if(Button(1189,660,338,89,"DELETE ACCOUNT",false,29)&&!busy)confirm="delete";
                 return;
             }

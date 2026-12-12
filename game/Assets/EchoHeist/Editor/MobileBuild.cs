@@ -92,6 +92,19 @@ namespace EchoHeist.Editor
             {
                 string file=Path.Combine(path,"src/main/AndroidManifest.xml");
                 var document=new System.Xml.XmlDocument();document.Load(file);
+                var activity=document.SelectSingleNode("/manifest/application/activity[intent-filter/action[@*[local-name()='name']='android.intent.action.MAIN']]");
+                if(activity==null)throw new BuildFailedException("Echo Heist launcher activity missing");
+                const string androidNs="http://schemas.android.com/apk/res/android";
+                if(activity.SelectSingleNode("intent-filter/data[@*[local-name()='scheme']='echoheist']")==null){
+                    var filter=document.CreateElement("intent-filter");
+                    foreach(string value in new[]{"android.intent.action.VIEW","android.intent.category.DEFAULT","android.intent.category.BROWSABLE"}){
+                        var element=document.CreateElement(value.EndsWith(".VIEW")?"action":"category");
+                        element.SetAttribute("name",androidNs,value);filter.AppendChild(element);
+                    }
+                    var data=document.CreateElement("data");
+                    data.SetAttribute("scheme",androidNs,"echoheist");data.SetAttribute("host",androidNs,"signin");
+                    data.SetAttribute("path",androidNs,"/complete");filter.AppendChild(data);activity.AppendChild(filter);document.Save(file);
+                }
                 if(!document.OuterXml.Contains("android.permission.VIBRATE")){
                     var permission=document.CreateElement("uses-permission");
                     permission.SetAttribute("name","http://schemas.android.com/apk/res/android","android.permission.VIBRATE");
@@ -331,6 +344,11 @@ namespace EchoHeist.Editor
                 if(target==BuildTarget.iOS){using(var art=new HeistBrand())art.Apple(root);}
 #if UNITY_IOS
                 if(target==BuildTarget.iOS){
+                    string info=Path.Combine(root,"Info.plist");
+                    var plist=new UnityEditor.iOS.Xcode.PlistDocument();plist.ReadFromFile(info);
+                    var types=plist.root.values.TryGetValue("CFBundleURLTypes",out var existingTypes)?existingTypes.AsArray():plist.root.CreateArray("CFBundleURLTypes");
+                    var callback=types.AddDict();callback.SetString("CFBundleURLName","com.complexsource.echoheist.signin");
+                    callback.CreateArray("CFBundleURLSchemes").AddString("echoheist");plist.WriteToFile(info);
                     string project=UnityEditor.iOS.Xcode.PBXProject.GetPBXProjectPath(root);
                     var pbx=new UnityEditor.iOS.Xcode.PBXProject();pbx.ReadFromFile(project);
                     string framework=pbx.GetUnityFrameworkTargetGuid();

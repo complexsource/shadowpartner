@@ -56,7 +56,7 @@ app.use('/api/race',limit(90));
 app.use('/delete-account',privacy(origin,limit));
 app.use(notices(origin));
 app.use(accessRoutes(backend,policy,limit));
-const identity=providers(backend);
+const identity=providers(backend,origin);
 app.use(registration(limit,()=>identity.enabled.has('Google') && googleSavesOpen()));
 app.use(identity.entry);
 app.use(['/api','/signin','/callback'],releaseGuard(origin));

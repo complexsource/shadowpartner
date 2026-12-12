@@ -1,7 +1,7 @@
 import {bindSession,googleSaveSession,googleSavesOpen} from './eligibility.mjs';
 import {mailSettings,sendCode} from './email.mjs';
 import { Router } from 'express';
-import {registrationOpen,encodeClaims,readClaims,captureClaims} from './registration.mjs';
+import {registrationOpen,encodeClaims,readClaims,captureClaims,guestProof,attachGuest} from './registration.mjs';
 import { createRemoteJWKSet,jwtVerify } from 'jose';
 import { check, hash, key, login, now, query, transaction } from './db.mjs';
 
@@ -12,7 +12,7 @@ const providersByName={
     token:'https://appleid.apple.com/auth/token',keys:'https://appleid.apple.com/auth/keys'}
 };
 
-export function providers(origin) {
+export function providers(origin,gameOrigin=origin) {
   const routes=Router(),entry=Router(),enabled=new Set();
   entry.delete('/api/google/session',async(req,res)=>{
     check(await googleSaveSession(req),401);
@@ -23,8 +23,16 @@ export function providers(origin) {
     check(enabled.has('Google') && googleSavesOpen(),503);
     check(req.body?.eligible===true,403);
     const code=key(),verifier=key();
-    await query('INSERT INTO google_signin_attempts(digest,device,expires) VALUES(?,?,?)',[hash(code),hash(verifier),now()+300]);
-    res.json({code,verifier});
+    const {platform,age}=req.body;
+    if(platform!==undefined){
+      check(registrationOpen(),503);
+      check(['web','native'].includes(platform) && Number.isInteger(age) && age>=13 && age<=120,422);
+    }
+    await transaction(async q=>{
+      await q('INSERT INTO google_signin_attempts(digest,device,expires) VALUES(?,?,?)',[hash(code),hash(verifier),now()+300]);
+      if(platform)await q('INSERT INTO google_return_flow(device,platform,expires) VALUES(?,?,?)',[hash(verifier),platform,now()+660]);
+    });
+    res.json({code,verifier,flowVersion:2});
   });
   entry.post('/api/google/finish',async(req,res)=>{
     check(enabled.has('Google') && googleSavesOpen(),503);
@@ -35,21 +43,35 @@ export function providers(origin) {
       const [attempt]=await q('SELECT subject FROM google_signin_attempts WHERE digest=? AND device=? AND expires>? FOR UPDATE',[digest,hash(verifier),now()]);
       check(attempt?.subject);
       const [linked]=await q("SELECT id FROM providers WHERE provider='Google' AND sub=? FOR UPDATE",[attempt.subject]);
-      const id=linked?.id||key(8);
+      const device=hash(verifier);
+      const [flow]=await q('SELECT platform FROM google_return_flow WHERE device=? AND expires>?',[device,now()]);
+      const proof=guestProof(req.body);
+      const [guest]=flow && proof?await q('SELECT player_id FROM player_registration WHERE guest_digest=? FOR UPDATE',[proof]):[];
+      if(flow)check(registrationOpen(),503);
+      if(req.body.guestId){
+        check(flow && typeof req.body.guestId==='string' && /^[A-F0-9]{16}$/.test(req.body.guestId),422);
+        check(req.body.guestId===guest?.player_id || req.body.guestId===linked?.id,409);
+      }
+      if(guest?.player_id && linked && guest.player_id!==linked.id)check(false,409);
+      const id=linked?.id||guest?.player_id||key(8);
+      const [defaults]=registrationOpen()?await q('SELECT details FROM google_pending_defaults WHERE digest=?',[digest]):[];
+      const claims=defaults?readClaims(defaults.details):{};
+      if(flow)check(claims.email_verified===true && typeof claims.email==='string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(claims.email) && claims.email.length<=254,422);
       if(!linked){
-        await q('INSERT INTO players(id,name,created,lastSeen) VALUES(?,?,?,?)',[id,'Runner '+id.slice(0,4),now(),now()]);
+        if(!guest?.player_id)await q('INSERT INTO players(id,name,created,lastSeen) VALUES(?,?,?,?)',[id,'Runner '+id.slice(0,4),now(),now()]);
         await q("INSERT INTO providers(provider,sub,id) VALUES('Google',?,?)",[attempt.subject,id]);
       }
+      if(guest?.player_id)await attachGuest(q,id,proof,claims);
       const session=await login(q,id);
       if(registrationOpen()){
-        const [defaults]=await q('SELECT details FROM google_pending_defaults WHERE digest=?',[digest]);
         const [complete]=await q('SELECT username FROM player_registration WHERE player_id=?',[id]);
         if(defaults && !complete)await captureClaims(q,id,readClaims(defaults.details));
         await q('DELETE FROM google_pending_defaults WHERE digest=?',[digest]);
       }
       await q('INSERT INTO google_save_sessions(session_hash) VALUES(?)',[hash(session.token)]);
       await q('DELETE FROM google_signin_attempts WHERE digest=?',[digest]);
-      return {...session,created:!linked};
+      await q('DELETE FROM google_return_flow WHERE device=?',[device]);
+      return {...session,created:!linked && !guest?.player_id};
     });
     // Two devices can finish the same Google identity's first sign-in concurrently.
     let result;
@@ -93,6 +115,7 @@ export function providers(origin) {
       const params=new URLSearchParams({client_id:id,redirect_uri:redirect,response_type:'code',state,nonce,response_mode:'query'});
       if(name==='Google'){
         params.set('scope',privateSave && registrationOpen()?'openid email profile':'openid');
+        if(privateSave)params.set('prompt','select_account');
         params.set('code_challenge_method','S256');
         params.set('code_challenge',Buffer.from(hash(verifier),'hex').toString('base64url'));
       }
@@ -107,9 +130,18 @@ export function providers(origin) {
       check(value&&/^[0-9A-F]{64}(\.[0-9A-F]{64}){2}$/.test(value));
       const [state,verifier,nonce]=value.split('.');
       check(req.query.state===state);
+      const [flow]=privateSave?await query('SELECT f.platform FROM google_signin_attempts a JOIN google_return_flow f ON f.device=a.device WHERE a.digest=? AND a.expires>?',[hash(state),now()]):[];
+      function returnToGame(result){
+        const destination=(flow.platform==='web'?gameOrigin.origin+'/':'echoheist://signin/complete')+'#echo-auth='+result;
+        res.set('Referrer-Policy','no-referrer');
+        if(flow.platform==='web')return res.redirect(303,destination);
+        return res.set('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'").type('html').send(
+          '<meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="0;url='+destination+'"><title>Echo Heist</title><body style="background:#08152b;color:#e8fbff;font:20px system-ui;padding:10%"><h1>Return to Echo Heist</h1><p>If the game did not open automatically, continue below.</p><a style="color:#65e7d1" href="'+destination+'">Open Echo Heist</a>');
+      }
       if(req.query.error==='access_denied'){
         if(privateSave)await query('DELETE FROM google_signin_attempts WHERE digest=? AND subject IS NULL',[hash(state)]);
         else await query('DELETE FROM sign_in_codes WHERE digest=? AND provider=? AND subject IS NULL',[hash(state),name]);
+        if(flow)return returnToGame('cancelled');
         return res.type('html').send('<meta name="viewport" content="width=device-width,initial-scale=1"><title>Echo Heist</title><main><h1>Sign-in cancelled</h1><p>Return to Echo Heist to play as a guest or start a new sign-in. Your progress is safe.</p></main>');
       }
       check(typeof req.query.code==='string'&&req.query.code.length<=4096);
@@ -124,7 +156,7 @@ export function providers(origin) {
         if(payload.nonce!==nonce||!payload.sub||(payload.azp&&payload.azp!==id))throw Error();
         subject=hash(payload.sub);
         if(privateSave)claims=encodeClaims(payload);
-      }catch{return res.status(401).send('Sign-in failed. Return to Echo Heist and try again.')}
+      }catch{if(flow)return returnToGame('failed');return res.status(401).send('Sign-in failed. Return to Echo Heist and try again.')}
       const code=key(8);
       const result=privateSave
         ?await transaction(async q=>{
@@ -135,6 +167,7 @@ export function providers(origin) {
         :await query('UPDATE sign_in_codes SET digest=?,subject=?,expires=? WHERE digest=? AND provider=? AND subject IS NULL AND expires>?',
         [hash(code),subject,now()+180,hash(state),name,now()]);
       check(result.affectedRows===1,403);
+      if(flow)return returnToGame(code);
       res.set('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'").type('html')
         .send('<meta name="viewport" content="width=device-width, initial-scale=1"><title>Echo Heist</title><body style="background:#071224;color:white;font:20px system-ui;padding:8%"><h1>Echo Heist</h1><p>Enter this code in your game within three minutes.</p><strong style="color:#67ffe0">'+code+'</strong><p>Keep this code private. If you did not request it, close this page.</p>');
     };

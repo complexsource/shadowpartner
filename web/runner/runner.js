@@ -40,6 +40,24 @@ function drawCourier(c,phase){
 window.echoPlayer=(()=>{
   const el=id=>document.getElementById(id);
   const frame=el('frame'), canvas=el('game');
+  const authReturn=/^#echo-auth=(?:[A-F0-9]{16}|cancelled|failed)$/.test(location.hash)?location.href:'';
+  if(authReturn)history.replaceState(history.state,'',location.pathname+location.search);
+  let visibleSince=null,visibleMs=0;
+  requestAnimationFrame(()=>{if(!document.hidden)visibleSince=performance.now();});
+  document.addEventListener('visibilitychange',()=>{
+    const time=performance.now();
+    if(visibleSince!==null)visibleMs+=time-visibleSince;
+    visibleSince=document.hidden?null:time;
+  });
+  function holdIntro(){
+    return new Promise(resolve=>{
+      function frame(time){
+        if(visibleSince!==null && visibleMs+time-visibleSince>=5000)resolve();
+        else requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+    });
+  }
   const courier=el('loading-runner');
   if(courier){
     const pen=courier.getContext('2d'),reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -226,6 +244,7 @@ window.echoPlayer=(()=>{
           const stage=n>.88?'Opening the vault':n>.35?'Preparing the rooftop':'Loading the city';
           if(el('message').textContent!==stage)el('message').textContent=stage;
         });
+        await holdIntro();
         el('loading').hidden=true;canvas.focus({preventScroll:true});fit();cachePlayer();
         if(silent){
           const notice=document.createElement('div');
@@ -283,6 +302,9 @@ window.echoPlayer=(()=>{
   function openPage(value){
     const target=new URL(value,location.href);
     if(target.protocol!=='https:' && target.origin!==location.origin)return;
+    if(target.pathname==='/signin/Google' && /^[A-F0-9]{64}$/.test(target.searchParams.get('start')||'')){
+      setTimeout(()=>location.assign(target.href),0);return;
+    }
     // WebKit can synchronously deliver a new Unity frame during window.open.
     // Let the current frame finish before changing tabs.
     setTimeout(()=>{
@@ -307,5 +329,5 @@ window.echoPlayer=(()=>{
       document.body.appendChild(box);box.showModal();
     },0);
   }
-  return {boot,feedback,bank,mix,ask,readEntry,openPage,status:{}};
+  return {authReturn,boot,feedback,bank,mix,ask,readEntry,openPage,status:{}};
 })();

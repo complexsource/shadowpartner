@@ -62,8 +62,8 @@ adb shell input text 26
 adb shell input keyevent KEYCODE_ENTER
 sleep 1
 tap 836 685;screen welcome 'Choose how|AS A GUEST'
-tap 550 645;screen profile 'guest profile|PLAY OFFLINE'
-tap 540 763;screen home 'DAILY|LOCKER|Guest progress stays'
+tap 550 645;screen profile 'CONTINUE SOLO'
+tap 1110 637;screen home 'DAILY|LOCKER|Guest progress stays'
 adb shell am force-stop "$pkg"
 launch;screen returning 'DAILY|LOCKER|Guest progress stays'
 tap 370 625;screen campaign 'LIVES|TRAINING|MOVE|JUMP|SKIP|CRYSTAL|RESUME'

@@ -26,9 +26,9 @@ namespace EchoHeist
             public string id,name,status;
             public int avatar,points,ms,mode,level;
         }
-        [Serializable] sealed class Reply {public string token,id,code,tape,verifier;public Row[] rows;public bool more,created;}
+        [Serializable] sealed class Reply {public string token,id,code,tape,verifier;public Row[] rows;public bool more,created;public int flowVersion;}
         [Serializable] sealed class Form {
-            public string name,id,action,code,verifier,email;
+            public string name,id,action,code,verifier,email,guestKey,guestId;
             public int avatar,level,mode;
             public bool restore;
         }
@@ -111,7 +111,7 @@ namespace EchoHeist
             string here=EchoServer();
             if(!string.IsNullOrEmpty(here)){
                 origin=here==ProductionGame?ProductionApi:here;
-                if(here.StartsWith("https://",StringComparison.OrdinalIgnoreCase))config.publicGame=here.TrimEnd('/')+"/";
+                if(Uri.TryCreate(here,UriKind.Absolute,out var site) && (site.Scheme=="https" || site.IsLoopback))config.publicGame=site.GetLeftPart(UriPartial.Authority)+"/";
             }
 #endif
             if(!Uri.TryCreate(origin,UriKind.Absolute,out var addr) || addr.Scheme!="https" && !(addr.Scheme=="http" && addr.IsLoopback))origin="";
@@ -119,10 +119,10 @@ namespace EchoHeist
             IsLocal=origin!="" && addr.IsLoopback;
             token=origin==""?"":ReadAccess(AccountKey+"session");
             privateGoogle=Joined && PlayerPrefs.GetInt(AccountKey+"google-private")==1;
-            if(origin!="" && !Joined){
+            if(origin!="" && !GooglePlayer){
                 var pending=(ReadAccess(AccountKey+"pending-google")??"").Split('.');
                 if(pending.Length==3 && long.TryParse(pending[0],out var expires) && expires>DateTimeOffset.UtcNow.ToUnixTimeSeconds() &&
-                    pending[1].Length==64 && pending[2].Length==64){googleStart=pending[1];googleVerifier=pending[2];}
+                    pending[1].Length==64 && pending[2].Length==64){googleStart=pending[1];googleVerifier=pending[2];returnCode=ReadAccess(AccountKey+"google-return")??"";}
             }
             revision=PlayerPrefs.GetInt(AccountKey+"revision");
             dirty=Joined && PlayerPrefs.GetInt(AccountKey+"dirty")!=0;
@@ -148,6 +148,11 @@ namespace EchoHeist
 #if UNITY_WEBGL && !UNITY_EDITOR
             if(entryAction!=null)return;
 #endif
+            if(!Joined && RegisteredGuest && GuestKey!="" && !busy && page==Page.Home && Time.unscaledTime>=nextSync){
+                nextSync=Time.unscaledTime+60;
+                Call("registration/guest","POST",JsonUtility.ToJson(new Registration{guestKey=GuestKey}),(reply,r)=>{GrantGuest(reply);CheckAccess();});
+                return;
+            }
             if(!OnlineAllowed)return;
             if(!Joined || busy || Time.unscaledTime<nextSync || page!=Page.Home && page!=Page.Club)return;
             if(refresh || Time.unscaledTime>refreshAt){if(safety==SafetyView.Closed && confirm=="")Sync();return;}
@@ -231,7 +236,8 @@ namespace EchoHeist
         void Grant(string json,bool fresh,bool syncNow=true){
             var result=JsonUtility.FromJson<Reply>(json);
             if(string.IsNullOrEmpty(result.token))return;
-            bool same=me!=null&&me.id==result.id;
+            bool same=me!=null && me.id==result.id || PlayerPrefs.GetString(AccountKey+"player-id")==result.id;
+            PlayerPrefs.SetString(AccountKey+"player-id",result.id);
             token=result.token;WriteAccess(AccountKey+"session",token);
             if(!same){
                 ClearSafety();cloudPreview=null;secret=confirm="";rows=Array.Empty<Row>();section=5;
@@ -247,7 +253,7 @@ namespace EchoHeist
         }
         void Leave(){
             ClearSafety();cloudPreview=null;
-            WriteAccess(AccountKey+"session","");token="";me=null;privateGoogle=false;
+            WriteAccess(AccountKey+"session","");token="";me=null;privateGoogle=false;PlayerPrefs.DeleteKey(AccountKey+"registered-guest");PlayerPrefs.DeleteKey(AccountKey+"player-id");WriteAccess(AccountKey+"guest-profile","");
             PlayerPrefs.DeleteKey(AccountKey+"google-private");
             connected=dirty=clash=refresh=false;secret=confirm="";rows=Array.Empty<Row>();
             mail=new Mail();SaveMail();banner="Account removed. Local progress is safe.";section=0;
@@ -277,7 +283,7 @@ namespace EchoHeist
                     }else if(status==0 || status>=500){
                         connected=false;refresh=true;nextSync=Time.unscaledTime+30;
                         banner="Offline. Saved on this device.";
-                    }else if(status==401){
+                    }else if(status==401 && Joined && path!="google/start" && path!="google/finish"){
                         token="";WriteAccess(AccountKey+"session","");connected=false;me=null;
                         ClearSafety();cloudPreview=null;confirm=secret="";rows=Array.Empty<Row>();
                         banner="Session expired. Use your recovery code.";
@@ -285,7 +291,7 @@ namespace EchoHeist
                         string response=req.downloadHandler.text;
                         if(!IsLocal && (response.Contains("verification_required") || response.Contains("private_play"))){
                             admission=null;connected=false;me=null;rows=Array.Empty<Row>();ClearSafety();
-                            banner="Online access paused. Progress stays on this device.";yield break;
+                            banner="Online access paused. Progress stays on this device.";fail?.Invoke(status);yield break;
                         }
                         banner=path=="race" || path=="save"?"Sync is restricted. Progress kept on this device.":"Sharing unavailable. Check both players' settings.";
                         nextSync=Time.unscaledTime+60;

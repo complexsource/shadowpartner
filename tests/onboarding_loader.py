@@ -2,12 +2,13 @@
 from pathlib import Path
 from urllib.parse import urlsplit
 from zipfile import ZipFile
+import sys
 from playwright.sync_api import sync_playwright
 
 root=Path(__file__).resolve().parents[1]
 out=root/'Builds/OnboardingPreview'
 out.mkdir(parents=True,exist_ok=True)
-with ZipFile(root/'hosting/release/player.zip') as pack,sync_playwright() as pw:
+with ZipFile(Path(sys.argv[1]) if len(sys.argv)>1 else root/'hosting/release/player.zip') as pack,sync_playwright() as pw:
     for engine in ('chrome','webkit'):
         browser=pw.chromium.launch(channel='chrome') if engine=='chrome' else pw.webkit.launch()
         for reduced in (False,True):
@@ -18,7 +19,7 @@ with ZipFile(root/'hosting/release/player.zip') as pack,sync_playwright() as pw:
                 if name=='web/':name+='index.html'
                 if name.endswith('.loader.js'):
                     # Hold actual progress at a known stage so the loader is visible.
-                    return route.fulfill(content_type='text/javascript',body='window.createUnityInstance=(a,b,progress)=>{progress(.5);return new Promise(()=>{});}')
+                    return route.fulfill(content_type='text/javascript',body='window.createUnityInstance=(a,b,progress)=>{progress(.5);return new Promise(resolve=>{window.finishLoad=()=>resolve({SendMessage(){}});});}')
                 mime={'.js':'text/javascript','.css':'text/css','.html':'text/html','.ttf':'font/ttf','.png':'image/png'}
                 if name not in pack.namelist():return route.fulfill(status=404)
                 route.fulfill(body=pack.read(name),content_type=mime.get(Path(name).suffix,'application/octet-stream'))
@@ -35,6 +36,11 @@ with ZipFile(root/'hosting/release/player.zip') as pack,sync_playwright() as pw:
             assert '%' not in page.locator('#loading').inner_text()
             bounds=page.locator('#loading-runner').bounding_box()
             assert bounds['height']>=80 and bounds['y']>=0
+            page.evaluate("window.finishLoad()")
+            page.wait_for_function("performance.now()>=3000")
+            assert page.locator('#loading').is_visible()
+            page.wait_for_selector('#loading[hidden]',state='attached',timeout=10000)
+            assert page.evaluate('performance.now()')>=5000
             ctx.close()
         browser.close()
         print('PASS',engine,'animated courier, mobile layout, loading stage and reduced motion',flush=True)

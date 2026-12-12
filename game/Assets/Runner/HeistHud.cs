@@ -99,11 +99,11 @@ namespace EchoHeist
                 float ease=t*t*(3-2*t);
                 GUI.matrix*=Matrix4x4.Translate(new Vector3(0,22*ease,0));
             }
-            if(hero && Time.unscaledTime<bootTime && !Active){
-                float t=1-(bootTime-Time.unscaledTime)/1.32f;
+            if(hero && bootTime>0){
+                float t=profile.Reduced?0:5f-bootTime;
                 GUI.DrawTexture(view,cover,ScaleMode.ScaleAndCrop);
                 Box(view.x,view.y,view.width,view.height,Dim(Ink,.74f));
-                int pose=(int)(Max(0,t)*24)%12;
+                int pose=(int)(Max(0,t)*18)%12;
                 GUI.DrawTextureWithTexCoords(new Rect(627,151,418,349),hero,new Rect(pose/12f,0,1/12f,1));
                 Box(467,493,738,3,Mint,1);
                 Mid(296,515,1080,146,"ECHO HEIST",116,White);
@@ -170,8 +170,8 @@ namespace EchoHeist
             if(profile.Total>0 && (profile.LastPaid<Today || profile.GoalRewardDay<Today)){Dot(645,711,14,Ink);Dot(645,711,9,Gold);}
             if(Button(857,49,344,83,profile.Title,false,profile.Title.Length>15?25:32,18))Show(Page.Finale);
             Mid(987,742,585,59,Joined?"PLAYER PROFILE":"Guest progress stays on this device",29,White);
-            if(Joined?Button(1040,813,480,86,"MY ACCOUNT",false,32,17):GoogleButton(1040,813,480,86)){
-                if(Joined)OpenClub(5);else BeginGoogle();
+            if(GooglePlayer?Button(1040,813,480,86,"MY ACCOUNT",false,32,17):GoogleButton(1040,813,480,86)){
+                if(GooglePlayer)OpenClub(5);else EnterFlow(true);
             }
             if(Button(1217,49,214,83,profile.Total+" / 30",false,34,13))Show(Page.Medals);
             Panel(1448,49,135,83,Dim(Ink,.93f),22);Mark(7,1516,90,29,Ice);

@@ -94,6 +94,7 @@ namespace EchoHeist
         }
 #if UNITY_WEBGL && !UNITY_EDITOR
         [DllImport("__Internal")] static extern float EchoInset(int edge);
+        [DllImport("__Internal")] static extern string EchoReturnLink();
         [DllImport("__Internal")] static extern void EchoReport(int page,int level,int score,int count,int x,int y,int flags,int lives);
         void LateUpdate()
         {
@@ -122,14 +123,23 @@ namespace EchoHeist
             QualitySettings.vSyncCount=0;QualitySettings.antiAliasing=2;
             art=new RunnerArt(cam,this); cover=Decode(Cover);
             Input.multiTouchEnabled=true;
+            enteredAge=PlayerPrefs.GetInt(ExactAge,-1);
             ageBand=(AgeBand)PlayerPrefs.GetInt(AgeKey);
             if(!Enum.IsDefined(typeof(AgeBand),ageBand))ageBand=AgeBand.Unknown;
             InitSounds(); Fit();
             if(CanPlay)InitEligiblePlayer();
             Show(Page.Home);
-            if(CanPlay && Joined && PlayerPrefs.GetInt(AccountKey+"finish-profile")==1)OpenRegistration();
+            if(CanPlay && FinishingProfile)OpenRegistration();
+            if(CanPlay && googleVerifier!=""){
+                Show(Page.Google);googleMessage="Return from Google to finish signing in.";
+                ReceiveGoogleLink(Application.absoluteURL);
+#if UNITY_WEBGL && !UNITY_EDITOR
+                ReceiveGoogleLink(EchoReturnLink());
+#endif
+            }
+            Application.deepLinkActivated+=ReceiveGoogleLink;
 #if UNITY_ANDROID || UNITY_IOS
-            if(!profile.Reduced){hero=Decode(Resources.Load<TextAsset>("HeistSprint"));bootTime=Time.unscaledTime+1.32f;}
+            hero=Decode(Resources.Load<TextAsset>("HeistSprint"));bootTime=5f;
 #endif
         }
         void InitEligiblePlayer(){
@@ -220,6 +230,7 @@ namespace EchoHeist
         void Show(Page target)
         {
             if(!CanPlay)target=Page.Age;
+            else if(target==Page.Home && FinishingProfile)target=Page.Registration;
             else if(target==Page.Home && NeedChoice)target=Page.Welcome;
             mapVisible=hintVisible=receiptVisible=false;
             if(target==Page.Home || target==Page.Levels)guestTape=null;
@@ -319,7 +330,7 @@ namespace EchoHeist
             RefreshMix();
         }
         void OnApplicationQuit(){EndLayoutEdit();if(page==Page.Play)Store();}
-        void OnDestroy(){foreach(var diagram in diagrams)if(diagram)Destroy(diagram);if(glyphs!=null)foreach(var glyph in glyphs)if(glyph)Destroy(glyph);if(atlas)Destroy(atlas);if(glaze)Destroy(glaze);if(veil)Destroy(veil);if(star)Destroy(star);art?.Dispose();if(googleButton)Destroy(googleButton);if(hero)Destroy(hero);if(cover)Destroy(cover);if(stage)Destroy(stage);DisposeSounds();}
+        void OnDestroy(){Application.deepLinkActivated-=ReceiveGoogleLink;foreach(var diagram in diagrams)if(diagram)Destroy(diagram);if(glyphs!=null)foreach(var glyph in glyphs)if(glyph)Destroy(glyph);if(atlas)Destroy(atlas);if(glaze)Destroy(glaze);if(veil)Destroy(veil);if(star)Destroy(star);art?.Dispose();if(googleButton)Destroy(googleButton);if(hero)Destroy(hero);if(cover)Destroy(cover);if(stage)Destroy(stage);DisposeSounds();}
         void Finish()
         {
             goalPrize=weekPrize=0;
@@ -364,7 +375,7 @@ namespace EchoHeist
         Vector2 Point(Vector2 p)=>new Vector2((p.x-left)/scale,(Screen.height-p.y-top)/scale);
         void Finger(int id,Vector2 p,bool start,bool end)
         {
-            if(start && bootTime>Time.unscaledTime){bootTime=0;return;}
+            if(bootTime>0)return;
             if(page==Page.Controls && EditTouch(id,p,start,end))return;
             if(end && id==dragId)dragId=-1;
             if(page==Page.Collection && !end){
@@ -404,9 +415,11 @@ namespace EchoHeist
         }
         void Update()
         {
-            Fit();click=false;CheckEntry();
+            Fit();click=false;
+            if(bootTime>0){if(!appPaused && !lostFocus)bootTime=Mathf.Max(0,bootTime-Mathf.Min(Time.unscaledDeltaTime,.1f));return;}
+            CheckEntry();
             if(entryAction!=null)return;
-            if(CanPlay){FetchRegistration();ClubTick();}
+            if(CanPlay){GoogleTick();FetchRegistration();ClubTick();}
             int touches=Input.touchCount;
             for(int i=0;i<touches;i++){
                 var t=Input.GetTouch(i);

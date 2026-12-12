@@ -18,6 +18,8 @@ mergeInto(LibraryManager.library, {
     for(var i=0;i<bytes.length;i++)hex+=("0"+bytes[i].toString(16)).slice(-2);
     return echoAlloc(hex.toUpperCase());
   },
+  EchoReturnLink__deps: ['$echoAlloc'],
+  EchoReturnLink: function(){return echoAlloc(window.echoPlayer.authReturn||"");},
   EchoServer__deps: ['$echoAlloc'],
   EchoAccess__deps: ['$echoAlloc'],
   EchoReadEntry__deps: ['$echoAlloc'],

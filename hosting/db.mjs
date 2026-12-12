@@ -54,7 +54,7 @@ export async function cleanup() {
   await query('DELETE FROM admin_activity WHERE occurred<? LIMIT 500',[now()-90*86400]);
   await query('DELETE FROM access_revocations WHERE revoked<? LIMIT 500',[now()-86400]);
   await query('DELETE FROM mail_cooldowns WHERE available<? LIMIT 500',[now()]);
-  for(const t of ['google_pending_defaults','google_signin_attempts','sign_in_codes','access_checks','online_access','sessions','admin_sessions','challenges','login_codes'])
+  for(const t of ['google_return_flow','google_pending_defaults','google_signin_attempts','sign_in_codes','access_checks','online_access','sessions','admin_sessions','challenges','login_codes'])
     await query('DELETE FROM '+t+' WHERE expires<? LIMIT 500',[now()]);
 }
 export async function login(q,id) {

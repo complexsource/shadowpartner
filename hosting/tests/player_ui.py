@@ -28,6 +28,7 @@ def exercise(req, root, mail_container=None,google=False):
                 assert consent.hostname=='accounts.google.com'
                 params=parse_qs(consent.query)
                 assert set(params['scope'][0].split())=={'openid','email','profile'}
+                assert params['prompt']==['select_account']
                 assert params['redirect_uri']==['https://staging.echo.invalid/callback/Google']
                 fixture=engine+'-direct' if 'echo-qa-direct=1' in self.headers.get('cookie','').split('; ') else engine
                 callback=urlencode({'state':params['state'][0],'code':fixture+'.'+params['nonce'][0]})
@@ -35,7 +36,7 @@ def exercise(req, root, mail_container=None,google=False):
             self.send_response(status)
             for key in ('Content-Type','Content-Encoding','Cache-Control','ETag','Location'):
                 if key in meta:
-                    self.send_header(key, meta[key])
+                    self.send_header(key, meta[key].replace('https://staging.echo.invalid/',local+'/') if key=='Location' else meta[key])
             self.send_header('Content-Length', str(len(data)))
             self.end_headers()
             try:

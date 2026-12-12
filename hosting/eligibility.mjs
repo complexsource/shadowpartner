@@ -1,3 +1,4 @@
+import {guestSaveSession,registrationOpen} from './registration.mjs';
 // Only a reviewed external verifier can sign an admission. Never trust a client age or IP.
 import {createPublicKey} from 'node:crypto';
 import {jwtVerify} from 'jose';
@@ -104,6 +105,7 @@ export function accessRoutes(backend,policy,limit){
   const form=urlencoded({extended:false,limit:1024,parameterLimit:5});
   const unavailable=res=>screen(res,'Play as a guest','<p>Online access is unavailable. Your campaign and rewards stay on this device. Return to the game to keep playing.</p>');
   r.get('/api/access/status',limit(30),async(req,res)=>{
+    if(await guestSaveSession(req))return res.json({accountAccess:registrationOpen(),active:registrationOpen(),minimumAge:13,socialAccess:false,eventAccess:false,competitionReview:false});
     if(await googleSaveSession(req)){
       const active=googleSavesOpen();
       const p=await status();
@@ -184,6 +186,7 @@ export function accessRoutes(backend,policy,limit){
       if(bearer){
         const [s]=await q('SELECT id FROM sessions WHERE hash=? AND expires>? FOR UPDATE',[hash(bearer),now()]);
         check(s,401);id=s.id;
+        check(!(await q('SELECT 1 FROM guest_save_sessions WHERE session_hash=?',[hash(bearer)])).length,403);
         const [privateSave]=await q('SELECT 1 FROM google_save_sessions WHERE session_hash=?',[hash(bearer)]);
         if(privateSave)check((await q('SELECT 1 FROM player_registration WHERE player_id=?',[id])).length,403);
         await q('DELETE FROM sessions WHERE hash=?',[hash(bearer)]);

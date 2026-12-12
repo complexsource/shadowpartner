@@ -7,7 +7,7 @@ export function accounts(rules,enabled) {
   const api=Router();
   async function me(id) {
     const day=today(),week=rules.Week(day),season=Math.floor(week/4);
-    const [player]=await query(`SELECT name,avatar,rev revision,login lastLogin,streak,loginTotal total,
+    const [player]=await query(`SELECT COALESCE((SELECT username FROM player_registration WHERE player_id=p.id),p.name) name,avatar,rev revision,login lastLogin,streak,loginTotal total,
       EXISTS(SELECT 1 FROM providers WHERE id=p.id AND provider='Google') googleLinked,
       EXISTS(SELECT 1 FROM providers WHERE id=p.id AND provider='Email') emailLinked,
       EXISTS(SELECT 1 FROM providers WHERE id=p.id AND provider='Apple') appleLinked FROM players p WHERE id=?`,[id]);

@@ -59,7 +59,7 @@ with sync_playwright() as p:
     def choose_offline():
         tap(556,648,20)
         for _ in range(30):
-            page.wait_for_timeout(260);tap(550,761)
+            page.wait_for_timeout(260);tap(1110,640)
             if state()["page"]==0:return
         raise AssertionError("Offline campaign was inaccessible")
     def capture(name):
@@ -726,109 +726,63 @@ with sync_playwright() as p:
             type_field(800,494,str(years));tap(836,686,dest)
         def drop():
             tap(224,848,15);tap(1320,320,15);tap(1450,96,0)
-        def signin(profile,first=False,direct=False):
-            with page.expect_response(lambda r:r.url.endswith('/api/google/start')) as started:
-                if direct:tap(1080,652,18)
-                else:tap(1230,854,18)
-            assert started.value.ok,started.value.status
-            page.evaluate('window.open=()=>null')
-            tap(556,600,18)
-            with profile.expect_page() as opened:
-                page.locator('#crew-entry a').tap()
-            tab=opened.value
-            code=tab.locator('strong').inner_text()
-            assert len(code)==16
-            tab.close();page.bring_to_front()
-            page.wait_for_timeout(350)
-            tap(1100,600,18)
-            field=page.locator('#crew-value');field.fill(code)
-            with page.expect_response(lambda r:r.url.endswith('/api/google/finish')) as result:
-                page.get_by_role('button',name='Continue').tap()
-            assert result.value.ok
-            if first:
-                expect('s.page===20');page.wait_for_timeout(1000)
-                if direct:
-                    tap(532,311)
-                    assert page.locator('#crew-value').input_value()=='Test Courier'
-                    page.get_by_role('button',name='Cancel').tap();page.wait_for_timeout(350)
-                    type_field(1110,313,'Direct_'+engine)
-                    type_field(533,454,str(datetime.date.today().year-26)+'-01-01')
-                tap(730,653,15)
-            else:expect('s.page===15')
-            return result.value.json()
+        def signin(welcome):
+            x,y=(1080,652) if welcome else (1230,854)
+            with page.expect_response(lambda r:r.url.endswith('/api/google/finish'),timeout=110000) as exchanged:
+                tap(x,y)
+            response=exchanged.value
+            assert response.ok,response.status
+            assert '#echo-auth=' not in page.url
+            return response.json()
+        def home():
+            expect('s.page===0',30000)
+            page.wait_for_selector('#loading[hidden]',state='attached',timeout=90000)
+            page.wait_for_timeout(650)
         minor=fresh();boot(minor);age(12,17)
         page.keyboard.press('Escape');tap(1230,854,17)
         page.reload(wait_until='domcontentloaded');expect('s.page===17',60000)
-        page.wait_for_timeout(750);tap(1200,550,17);tap(836,686,17)
         assert not account_calls
         minor.close()
-        teen=fresh();boot(teen)
-        tap(836,686,17)
-        age(16,19);tap(556,648,20);page.wait_for_timeout(850)
-        type_field(536,310,'Test Runner');type_field(1110,313,'Runner_'+engine)
-        dob=str(datetime.date.today().year-16)+'-01-01'
-        type_field(533,454,dob)
-        with page.expect_response(lambda r:r.url.endswith('/api/registration/complete')) as registration:
-            tap(739,655,0)
-        assert registration.value.ok
-        page.reload(wait_until='domcontentloaded');expect('s.page===0',60000)
-        page.wait_for_timeout(650)
-        # Open the campaign and return home with a checkpoint, then earn a real solo reward.
-        tap(370,624);assert state()['page'] in (2,6,10)
-        page.keyboard.press('Escape');page.wait_for_timeout(450)
-        if state()['page']==3:tap(1139,743,0)
-        if state()['page']!=0:
-            page.keyboard.press('Escape');expect('s.page===0')
-        drop()
-        assert all('/api/registration/' in url for url in account_calls),account_calls
-        with page.expect_response(lambda r:r.url.endswith('/api/save') and r.request.method=='PUT',timeout=22000) as backup:
-            first=signin(teen,first=True)
-        assert first['created'] and backup.value.ok
-        stored=page.request.post(url+'api/registration/lookup',data={},headers={'Authorization':'Bearer '+first['token']}).json()
-        assert stored['complete'] and stored['username']=='Runner_'+engine and stored['dob']==dob and stored['email']==engine+'@example.invalid' and stored['emailVerified']
-        auth={'Authorization':'Bearer '+first['token']}
-        saved=page.request.get(url+'api/save',headers=auth).json()
-        assert saved['Credits']>0 and not any('ageband' in k.lower() for k in saved)
+        teen=fresh();boot(teen);tap(836,686,17);age(16,19)
+        tap(556,648,20);page.wait_for_timeout(750)
+        type_field(530,402,'Test Runner');type_field(1100,402,'Runner_'+engine)
+        with page.expect_response(lambda r:r.url.endswith('/api/registration/guest')) as registered:
+            tap(740,637,0)
+        guest=registered.value.json()
+        assert guest['created']
+        page.reload(wait_until='domcontentloaded');home()
+        with page.expect_response(lambda r:r.url.endswith('/api/save') and r.request.method=='PUT',timeout=25000):
+            drop()
+        def saved(session):
+            return page.request.get(url+'api/save',headers={'Authorization':'Bearer '+session['token']}).json()
+        before=saved(guest)
+        assert before['Credits']>0
+        first=signin(False);home()
+        assert first['id']==guest['id'] and not first['created']
+        assert saved(first)['Credits']==before['Credits']
+        def lookup(session):
+            return page.request.post(url+'api/registration/lookup',data={},headers={'Authorization':'Bearer '+session['token']}).json()
+        stored=lookup(first)
+        assert stored['complete'] and stored['username']=='Runner_'+engine and stored['age']==16 and 'dob' not in stored
+        assert stored['email']==engine+'@example.invalid' and stored['emailVerified']
+        assert page.request.get(url+'api/me',headers={'Authorization':'Bearer '+guest['token']}).status==401
+        tap(1230,854,15)
         teen.close()
-        adult=fresh();boot(adult);age(26,19);choose_offline()
-        restore_calls=[]
-        page.on('response',lambda response:restore_calls.append(response.url.split('/api/')[-1]) if '/api/' in response.url and response.ok else None)
-        with page.expect_response(lambda r:r.url.endswith('/api/save') and r.request.method=='GET') as restored:
-            again=signin(adult)
-        assert again['id']==first['id'] and not again['created'] and restored.value.json()==saved
-        for _ in range(80):
-            if 'save' in restore_calls and 'me' in restore_calls[restore_calls.index('save')+1:]:break
-            page.wait_for_timeout(250)
-        else:raise AssertionError(('restored profile was not applied',restore_calls))
-        page.reload(wait_until='domcontentloaded');expect('s.page===0',60000)
-        page.wait_for_timeout(2200)
-        tap(1512,91,5);tap(382,361,5)
-        with page.expect_response(lambda r:r.url.endswith('/api/save') and r.request.method=='PUT',timeout=20000) as persisted:
-            tap(1458,101,0)
-            tap(1230,854,15,650);tap(640,700,15)
-        assert persisted.value.ok and page.request.get(url+'api/save',headers=auth).json()['Credits']==saved['Credits']
-        adult.close()
-        differing=fresh();boot(differing);age(16,19);choose_offline();drop()
-        # Give the cloud a distinct progress value. The device must explicitly choose.
-        cloud={**saved,'Credits':saved['Credits']+37}
-        server=page.request.get(url+'api/save',headers=auth)
-        assert page.request.put(url+'api/save',headers={**auth,'If-Match':server.headers['etag']},data=cloud).ok
-        with page.expect_response(lambda r:r.url.endswith('/api/save') and r.request.method=='GET') as preview:
-            signin(differing)
-        assert preview.value.json()==cloud
-        page.wait_for_timeout(950)
-        tap(720,664,15)
-        with page.expect_response(lambda r:r.url.endswith('/api/save') and r.request.method=='PUT') as keep:
-            tap(1210,690,15)
-        assert keep.value.ok and page.request.get(url+'api/save',headers=auth).json()['Credits']==saved['Credits']
-        differing.close()
+        returning=fresh();boot(returning);age(26,19)
+        restored=signin(True);home()
+        assert restored['id']==first['id'] and saved(restored)['Credits']==before['Credits']
+        returning.close()
         direct=fresh();direct.add_cookies([{'name':'echo-qa-direct','value':'1','url':url}])
         boot(direct);age(26,19)
-        result=signin(direct,first=True,direct=True)
-        restored=page.request.post(url+'api/registration/lookup',data={},headers={'Authorization':'Bearer '+result['token']}).json()
-        assert restored['complete'] and restored['username']=='Direct_'+engine and restored['email']==engine+'-direct@example.invalid'
+        result=signin(True);expect('s.page===20',30000)
+        page.wait_for_timeout(850)
+        type_field(1100,402,'Direct_'+engine)
+        tap(740,637,0)
+        record=lookup(result)
+        assert record['complete'] and record['username']=='Direct_'+engine and record['fullName']=='Test Courier'
+        assert record['age']==26 and record['email']==engine+'-direct@example.invalid'
         direct.close()
-        print('PASS',engine,'manual age, guest registration and rewards, Google first registration with autofill, private guest upgrade, restored save and conflict choice')
+        print('PASS',engine,'age gate, persistent guest ID and earned reward, one-tap Google return, same-ID upgrade, fresh profile and restore')
     def crew_email():
         global page
         import os,re,subprocess

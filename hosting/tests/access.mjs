@@ -55,7 +55,7 @@ globalThis.fetch=async (url,options)=>{
  assert.equal(body.get('redirect_uri'),params.get('redirect_uri'));
  if(google)assert.equal(Buffer.from(hash(body.get('code_verifier')),'hex').toString('base64url'),params.get('code_challenge'));
  const nonce=body.get('code')==='mismatch'?bytes(32):params.get('nonce');
- const id_token=await new SignJWT({nonce}).setProtectedHeader({alg:'RS256',kid:'test'})
+ const id_token=await new SignJWT({nonce,...exchange.claims}).setProtectedHeader({alg:'RS256',kid:'test'})
   .setSubject(exchange.subject||'qa-'+name).setIssuer(google?'https://accounts.google.com':'https://appleid.apple.com')
   .setAudience(params.get('client_id')).setIssuedAt().setExpirationTime('90s').sign(oauth.privateKey);
  return Response.json({id_token});
@@ -310,6 +310,50 @@ assert.deepEqual((await call('/api/save',200,null,privateBack)).json(),savedProf
 await call('/api/save',409,savedProfile,{...privateBack,'If-Match':'0'},'PUT');
 for(const endpoint of ['/api/board','/api/friends','/api/challenges'])await call(endpoint,403,null,privateBack);
 await call('/api/guest',403,{},privateBack);
+address=104;
+const proof=bytes(32),profile={guestKey:proof,username:'Heist_Ace',age:13,fullName:'Asha Rao'};
+for(const age of [0,12,121,16.5,'16'])await call('/api/registration/guest',422,{...profile,age});
+const [attemptA,attemptB]=await Promise.all([call('/api/registration/guest',200,profile),call('/api/registration/guest',200,profile)]);
+const member=attemptA.json(),memberAuth={Authorization:'Bearer '+member.token};
+assert(member.id && member.id===attemptB.json().id);
+assert.equal((await call('/api/registration/available',200,{username:'HEIST_ACE'})).json().available,false);
+await call('/api/registration/guest',409,{...profile,guestKey:bytes(32),username:'HEIST_ACE'});
+await call('/api/save',204,savedProfile,{...memberAuth,'If-Match':'0'},'PUT');
+await call('/api/board',403,null,memberAuth);
+assert.equal((await call('/api/me',200,null,memberAuth)).json().name,'Heist_Ace');
+async function browserTicket(subject,platform='web',denied=false){
+  const start=(await call('/api/google/start',200,{eligible:true,age:13,platform})).json();
+  const jump=await call('/signin/Google?start='+start.code,302);
+  const params=new URL(jump.h.location).searchParams;
+  assert.equal(params.get('prompt'),'select_account');
+  exchange={name:'Google',params,subject,claims:{name:'Verified Courier',email:'fixture@example.invalid',email_verified:true}};
+  const callback=await call('/callback/Google?'+(denied?'error=access_denied':'code=test')+'&state='+params.get('state'),platform==='web'?303:200,null,{Cookie:jump.h['set-cookie'][0].split(';')[0]});
+  const location=platform==='web'?callback.h.location:callback.raw.match(/href="(echoheist:[^"]+)"/)[1];
+  assert(location.startsWith(platform==='web'?origin+'/#echo-auth=':'echoheist://signin/complete#echo-auth='));
+  return {code:location.split('=')[1],verifier:start.verifier};
+}
+assert.equal((await browserTicket('cancel','web',true)).code,'cancelled');
+const otherTicket=await browserTicket('personal-save-test');
+await call('/api/google/finish',409,{...otherTicket,guestKey:proof});
+await call('/api/me',200,null,memberAuth);
+const nativeTicket=await browserTicket('same-courier','native');
+const upgraded=(await call('/api/google/finish',200,{...nativeTicket,guestKey:proof})).json();
+assert.equal(upgraded.id,member.id);
+await call('/api/google/finish',400,nativeTicket);
+const upgradeAuth={Authorization:'Bearer '+upgraded.token};
+assert.deepEqual((await call('/api/save',200,null,upgradeAuth)).json(),savedProfile);
+const record=(await call('/api/registration/lookup',200,{},upgradeAuth)).json();
+assert.equal(record.age,13);assert.equal(record.username,profile.username);assert.equal(record.fullName,profile.fullName);
+assert(record.emailVerified && !Object.hasOwn(record,'dob'));
+assert.equal((await query('SELECT COUNT(*) AS n FROM sessions WHERE hash=?',[hash(member.token)]))[0].n,0);
+address=105;
+const direct=(await call('/api/google/finish',200,await browserTicket('fresh-courier'))).json();
+const directAuth={Authorization:'Bearer '+direct.token};
+await call('/api/registration/complete',204,{age:32,username:'SkyAgent',fullName:'Edited',email:'changed@example.invalid'},directAuth);
+const created=(await call('/api/registration/lookup',200,{},directAuth)).json();
+assert.equal(created.fullName,'Verified Courier');assert.equal(created.email,'fixture@example.invalid');assert.equal(created.age,32);
+await call('/api/account',204,null,directAuth,'DELETE');
+console.log('PASS registered guest retries and uniqueness, cloud save and social isolation, native and web Google returns, cancellation, link conflict, same-ID upgrade, single-use return and direct signup');
 delete process.env.ECHO_GOOGLE_PRIVATE_SAVES;
 await call('/api/save',403,null,privateBack);
 await call('/api/account',204,null,privateBack,'DELETE');

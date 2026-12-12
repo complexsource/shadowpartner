@@ -1,3 +1,4 @@
+import {guestSaveSession,registrationOpen} from './registration.mjs';
 import {setSharing} from './sharing.mjs';
 import {Router, urlencoded} from 'express';
 import {check, now, hash, query, transaction} from './db.mjs';
@@ -52,9 +53,10 @@ export function releaseGuard(origin) {
     const path=req.originalUrl.split('?')[0];
     if(req.method==='DELETE' && ['/api/account','/api/privacy','/api/sessions/others'].includes(path))return next();
     if(req.method==='GET' && path==='/api/privacy')return next();
-    if(await googleSaveSession(req)){
+    const registeredGuest=await guestSaveSession(req);
+    if(registeredGuest || await googleSaveSession(req)){
       const allowed=req.method==='GET' && (path==='/api/me'||path==='/api/save') || req.method==='PUT' && path==='/api/save';
-      if(googleSavesOpen() && allowed)return next();
+      if((registeredGuest?registrationOpen():googleSavesOpen()) && allowed)return next();
       return res.status(403).json({error:'private_account'});
     }
     const current=await policy(),p=sandbox?current:effective(current);
